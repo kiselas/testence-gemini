@@ -1,0 +1,5 @@
+{
+  "name": "testence",
+  "version": "0.1.29",
+  "description": "Plan and write browser tests with Python, pytest and Playwright. Investigate failures and review repairs using Testence evidence."
+}

@@ -1,0 +1,46 @@
+name: Verify Gemini extension
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: extension
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: kiselas/testence
+          ref: b500e9e24de474cf96755aae372ce96f97a09848 # v0.1.0a4
+          path: upstream
+          persist-credentials: false
+      - name: Compare all skills and the license to Testence
+        run: |
+          set -euo pipefail
+          diff -r upstream/src/testence/agent/skills extension/skills
+          cmp upstream/LICENSE extension/LICENSE
+          jq -e --slurpfile pack upstream/src/testence/agent/skill-pack.json '
+            .name == "testence" and .version == $pack[0].version and
+            (keys == ["description","name","version"])
+          ' extension/gemini-extension.json
+      - name: Install locally and verify Gemini discovers the four skills
+        env:
+          GEMINI_TELEMETRY_ENABLED: "false"
+          NO_COLOR: "1"
+        run: |
+          set -euo pipefail
+          export GEMINI_CLI_HOME="$RUNNER_TEMP/testence-gemini"
+          mkdir -p "$GEMINI_CLI_HOME" "$RUNNER_TEMP/empty"
+          cd "$RUNNER_TEMP/empty"
+          npm install --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund --ignore-scripts @google/gemini-cli@0.73.0
+          cli="$RUNNER_TEMP/cli/node_modules/.bin/gemini"
+          printf 'y\n' | "$cli" extensions install "$GITHUB_WORKSPACE/extension" --consent --skip-settings
+          "$cli" skills list > "$RUNNER_TEMP/skills.txt"
+          for name in testence-plan testence-author testence-triage testence-repair; do
+            grep -F "$name [Enabled]" "$RUNNER_TEMP/skills.txt"
+          done
+          diff -r "$GITHUB_WORKSPACE/extension/skills" "$GEMINI_CLI_HOME/.gemini/extensions/testence/skills"
